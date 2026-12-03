@@ -1210,10 +1210,10 @@ function recEdit(x,y,z,v){const rx=Math.floor(x/RS),rz=Math.floor(z/RS),Rr=reg(r
 const bigU=u=>u<.1||(u>=.3&&u<.38);
 function bigRank(rx,rz){if(rx===0&&rz===0)return Infinity;if(WORLD.race)return -1;return bigU(mulberry(rhash(rx,rz,1))())?(rhash(rx,rz,2)>>>0):-1}
 function bigOutranked(rx,rz){const me=bigRank(rx,rz);for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++)if((dx||dz)&&bigRank(rx+dx,rz+dz)>me)return true;return false}
-function planRegion(rx,rz){const k=rkey(rx,rz),SP=WORLD.sp?1:0,ck=k+'#'+SP;let L=planCache.get(ck);if(L)return L;L=[];const r=mulberry(rhash(rx,rz,1)),X0=rx*RS,Z0=rz*RS;
+function planRegion(rx,rz){const k=rkey(rx,rz),SP=WORLD.sp|0,ck=k+'#'+SP;let L=planCache.get(ck);if(L)return L;L=[];const r=mulberry(rhash(rx,rz,1)),X0=rx*RS,Z0=rz*RS;
   // spacing: how far in from the region's edge a town may sit (so neighbouring regions' towns keep twice that apart) and how much room
   // towns in the same region leave each other. Spaced-out worlds (WORLD.sp) use more of both
-  const EM=SP?24:8,GH=SP?48:30,GT=SP?40:24;
+  const EM=SP>=1?24:8,GH=SP>=1?48:30,GT=SP>=1?40:24;
   const mk=(x0,z0,n)=>L.push({x0,z0,n,x1:x0+TSZ(n)-1,z1:z0+TSZ(n)-1,rk:k});
   if(rx===0&&rz===0)mk(X0+MAIN,Z0+MAIN,4);
   else if(WORLD.race){/* racing: the home town and the open country round the highway */}
@@ -1226,8 +1226,18 @@ function planRegion(rx,rz){const k=rkey(rx,rz),SP=WORLD.sp?1:0,ck=k+'#'+SP;let L
   else if(u<.38){const x0=X0+12,z0=Z0+EM+Math.floor(r()*(RS-2*EM-AIRD));L.push({x0,z0,n:2,x1:x0+AIRW-1,z1:z0+AIRD-1,rk:k,air:1})}
   else if(u<.84){const n=r()<.35?3:2,S=TSZ(n);mk(X0+EM+Math.floor(r()*(RS-2*EM-S)),Z0+EM+Math.floor(r()*(RS-2*EM-S)),n);
     if(n===2&&r()<.3){const S2=TSZ(2);for(let t=0;t<6;t++){const x=X0+EM+Math.floor(r()*(RS-2*EM-S2)),z=Z0+EM+Math.floor(r()*(RS-2*EM-S2));
-      if(!L.some(o=>x<o.x1+GT&&x+S2>o.x0-GT&&z<o.z1+GT&&z+S2>o.z0-GT)){mk(x,z,2);break}}}}}
+      if(!L.some(o=>x<o.x1+GT&&x+S2>o.x0-GT&&z<o.z1+GT&&z+S2>o.z0-GT)){mk(x,z,2);break}}}}
+  // suburbs (layout 2): a town's street grid carries on a block further out on some sides, lined with family houses and yards. The
+  // town's own blocks (its core, cx0..cz1) keep its shops; a suburb's blocks only get houses. Drawn last, so nothing above changes
+  if(SP>=2)for(const t of L){if(t.air||t.city||t.n<2||t.rk==='0,0')continue;t.cx0=t.x0;t.cz0=t.z0;t.cx1=t.x1;t.cz1=t.z1;
+    for(const sd of shufR(r,['W','E','N','S'])){if(r()>=(t.n===2?.6:.45))continue;
+      const nx0=t.x0-(sd==='W'?P:0),nx1=t.x1+(sd==='E'?P:0),nz0=t.z0-(sd==='N'?P:0),nz1=t.z1+(sd==='S'?P:0);
+      if(nx0<X0+8||nz0<Z0+8||nx1>X0+RS-9||nz1>Z0+RS-9)continue;
+      if(L.some(o=>o!==t&&nx0<o.x1+24&&nx1>o.x0-24&&nz0<o.z1+24&&nz1>o.z0-24))continue;
+      t.x0=nx0;t.x1=nx1;t.z0=nz0;t.z1=nz1;t.sub=1}}}
   planCache.set(ck,L);return L}
+// a shuffle on a given random stream (the planner's own), so suburbs never touch the generator's main one
+function shufR(r,a){a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function planTowns(){towns.length=0;const wx=OX/RS,wz=OZ/RS;TOWNS_FP=OX+','+OZ;for(let rz=wz-1;rz<=wz+3;rz++)for(let rx=wx-1;rx<=wx+3;rx++)towns.push(...planRegion(rx,rz));
   towns.sort((a,b)=>(a.rk==='0,0'?-1:0)-(b.rk==='0,0'?-1:0))}
 const crateSpots=[],carSpots=[],indoorSpots=[],doorSpecs=[],sewerSpots=[],manholes=[];
@@ -1368,7 +1378,7 @@ function liftOverWater(pts,sm,closed){const N=pts.length,req=new Float32Array(N)
   const out=sm.slice();for(let i=0;i<N;i++){let need=0;for(let k=-18;k<=18;k++){let j=i+k;if(closed)j=(j+N)%N;else if(j<0||j>=N)continue;if(req[j])need=Math.max(need,req[j]-Math.abs(k)*.2)}if(need>out[i])out[i]=need}sm.set(out)}
 // roads between towns: each town links to its nearest neighbour to the east and to the south with a winding curve (Bezier plus a
 // slow wiggle), graded to the land with cuts and fills, and carried over rivers and ponds on bridges
-function townExits(T){if(T.air){const zm=T.z0+46.5,xm=T.x0+100.5;return{E:[T.x1+1,zm,1,0],W:[T.x0-1,zm,-1,0],S:[xm,T.z1+1,0,1],N:[T.x0-1,zm-4,0,-1]}}const n=Math.round((T.x1-T.x0-14)/P),m=Math.floor(n/2);return{E:[T.x1+1,T.z0+m*P+5.5,1,0],W:[T.x0-1,T.z0+m*P+5.5,-1,0],S:[T.x0+m*P+5.5,T.z1+1,0,1],N:[T.x0+m*P+5.5,T.z0-1,0,-1]}}
+function townExits(T){if(T.air){const zm=T.z0+46.5,xm=T.x0+100.5;return{E:[T.x1+1,zm,1,0],W:[T.x0-1,zm,-1,0],S:[xm,T.z1+1,0,1],N:[T.x0-1,zm-4,0,-1]}}const mx=Math.floor(Math.round((T.x1-T.x0-14)/P)/2),mz=Math.floor(Math.round((T.z1-T.z0-14)/P)/2);return{E:[T.x1+1,T.z0+mz*P+5.5,1,0],W:[T.x0-1,T.z0+mz*P+5.5,-1,0],S:[T.x0+mx*P+5.5,T.z1+1,0,1],N:[T.x0+mx*P+5.5,T.z0-1,0,-1]}}
 const linkCache=new Map();
 function townLinks(rx,rz){const k=rkey(rx,rz);if(linkCache.has(k))return linkCache.get(k);const out=[];
   for(const A of planRegion(rx,rz)){const ax=(A.x0+A.x1)/2,az=(A.z0+A.z1)/2;let bE=null,dE=1e9,bS=null,dS=1e9;
@@ -1518,10 +1528,12 @@ function* restOfRegion2Steps(Rg){const X0=Rg.rx*RS,Z0=Rg.rz*RS,X1=X0+RS,Z1=Z0+RS
   for(const t of mine){if(t.air)continue;CITY=!!t.city;const lots=[];for(let lx=t.x0+15;lx+30<=t.x1;lx+=P)for(let lz=t.z0+15;lz+30<=t.z1;lz+=P)lots.push([lx,lz]);
     // the big town gets one of each; small towns a couple (never the lot next to the spawn crossroads)
     const main=t.rk==='0,0'&&t.n===4,extra=t.city?['mall','gas','park','college']:main?['mall','gas','park']:t.n===3?(rng()<.7?['gas','park']:['gas']):t.n===2?(rng()<.5?['gas']:rng()<.6?['park']:[]):(rng()<.45?['gas']:[]),
-      kinds=extra.concat(shuf(['hospital','school','grocery','hardware']).slice(0,t.n>3?4:t.n>2?2:t.n>1?1:0)),pickL=shuf(lots.map((_,i)=>i)).filter(i=>!(main&&lots[i][0]===t.x0+2*P+15&&lots[i][1]===t.z0+2*P+15));
+      kinds=extra.concat(shuf(['hospital','school','grocery','hardware']).slice(0,t.n>3?4:t.n>2?2:t.n>1?1:0)),inCore=i=>!t.sub||(lots[i][0]>=t.cx0&&lots[i][0]<=t.cx1&&lots[i][1]>=t.cz0&&lots[i][1]<=t.cz1),
+      pickL=shuf(lots.map((_,i)=>i)).filter(i=>!(main&&lots[i][0]===t.x0+2*P+15&&lots[i][1]===t.z0+2*P+15)&&inCore(i));
     const lotIJ=i=>[Math.round((lots[i][0]-t.x0-15)/P),Math.round((lots[i][1]-t.z0-15)/P)],inMg=i=>{if(!t.mg)return 0;const[a,b]=lotIJ(i);return t.mg.has((a+1)+','+b)?1:t.mg.has(a+','+b)?2:0};
     const pick2=pickL.filter(i=>!inMg(i)),kindAt=new Map();kinds.forEach((k,i)=>{if(i<pick2.length)kindAt.set(pick2[i],k)});
     for(let i=0;i<lots.length;i++){CITY=!!t.city;const[lx,lz]=lots[i];const k=kindAt.get(i),mgk=inMg(i);if(mgk===2)continue;if(mgk===1){officeTower(lx,lz,P+30,30);CITY=!!t.city;yield;continue}
+      if(!inCore(i)){SUB=true;try{if(rng()<.86){building(lx,lz,30);yard(lx,lz,30)}else{for(let n=0;n<3;n++){const x=lx+RI(3,26),z=lz+RI(3,26);if(!get(x,G+2,z))tree(x,z)}}}finally{SUB=false}yield;continue}
       if(k==='gas')gasStation(lx,lz,30);else if(k==='park')park(lx,lz,30);else if(k==='mall')mall(lx,lz,30);
       else if(k)commercial(lx,lz,30,k);
       else if(rng()<(t.n>3?.88:.78)){building(lx,lz,30);if(!CITY)yard(lx,lz,30)}
@@ -1637,12 +1649,12 @@ function refreshPaint(x0,z0,x1,z1){const X0=x0*VS-.1,X1=(x1+1)*VS+.1,Z0=z0*VS-.1
   for(const sp of furnSpecs)if(FLAT.has(sp[0])&&sp.bb&&!sp.gone&&sp.bb[0]<X1&&sp.bb[3]>X0&&sp.bb[2]<Z1&&sp.bb[5]>Z0)ks.add(sp.k);
   if(ks.size)paintClear(x0-1,z0-1,x1+2,z1+2);for(const k of ks){FBUF.clear();buildFurnMeshes(furnSpecs,k)}}
 const STREETS=['MAIN','OAK','ELM','PINE','MAPLE','CEDAR','BIRCH','WALNUT','ASH','LAKE','HILL','PARK','MILL','CHURCH','RIVER','HIGH','1ST','2ND','3RD','4TH','5TH','6TH'];
-function roadDecor(T){if(T.air)return;const y=(G+1)*VS,ys=(G+2)*VS,n=Math.round((T.x1-T.x0-14)/P),big=T.n>=3;
-  const nmX=[],nmZ=[];const pool=shuf(STREETS.slice());for(let i=0;i<=n;i++){nmX.push(pool[i%pool.length]+' ST');nmZ.push(pool[(i+n+1)%pool.length]+' AVE')}
+function roadDecor(T){if(T.air)return;const y=(G+1)*VS,ys=(G+2)*VS,n=Math.round((T.x1-T.x0-14)/P),nz=Math.round((T.z1-T.z0-14)/P),big=T.n>=3; // (n across x, nz across z: a town with suburbs needn't be square)
+  const nmX=[],nmZ=[];const pool=shuf(STREETS.slice());for(let i=0;i<=Math.max(n,nz);i++){nmX.push(pool[i%pool.length]+' ST');nmZ.push(pool[(i+n+1)%pool.length]+' AVE')}
   const add=sp=>furnSpecs.push(sp);
-  for(let i=0;i<=n;i++)for(let j=0;j<=n;j++){const ix=T.x0+i*P,iz=T.z0+j*P;
+  for(let i=0;i<=n;i++)for(let j=0;j<=nz;j++){const ix=T.x0+i*P,iz=T.z0+j*P;
     // segments leaving this intersection toward +z (on the x-road) and toward +x (on the z-road)
-    if(j<n&&!(T.mg&&T.mg.has(i+','+j))){const cx=(ix+6)*VS,z0=(iz+12)*VS,z1=(iz+P)*VS,L=z1-z0,cz=(z0+z1)/2;
+    if(j<nz&&!(T.mg&&T.mg.has(i+','+j))){const cx=(ix+6)*VS,z0=(iz+12)*VS,z1=(iz+P)*VS,L=z1-z0,cz=(z0+z1)/2;
       add(['lane',cx,y,cz,0,{L:L-5.4}]);add(['xwalk',cx,y,z0+1.2,0,{}]);add(['xwalk',cx,y,z1-1.2,Math.PI,{}]);
       for(const sd of[-1,1]){const ex=sd<0?ix*VS:(ix+12)*VS;{const _c=rng()<.45&&rng()}
         if(rng()<.4){const vx=sd<0?ix-2:ix+13,vz=iz+12+RI(8,P-22);add(['rsign',(vx+.5)*VS,ys,(vz+.5)*VS,sd<0?Math.PI:0,{k:pick(['speed','speed','noparking','oneway','yield'])}])}}}
@@ -1910,12 +1922,13 @@ function houseDetails(lx,lz,S,x0,x1,z0,z1,g,floors,top,mat,xm,xs,zs,w0,rooms){
   for(let k=0;k<floors;k++){const b=g+FH*k;for(const r of Object.values(rooms(b)))if(r.x1-r.x0>2&&r.z1-r.z0>2){const gk=r.x0+','+r.z0+','+b,east=r.x1<xs;
     furnSpecs.push(['clamp',((r.x0+r.x1+1)/2)*VS,(b+FH)*VS,((r.z0+r.z1+1)/2)*VS,0,{g:gk}],['lswitch',east?(r.x1+1)*VS-.02:r.x0*VS+.02,(b+1)*VS,(r.z0+.7)*VS,0,{g:gk,wall:1}])}}}
 let CITY=false;
+let SUB=false; // (building a suburb's house)
 function building(lx,lz,S){
   resv=new Set();winFront=new Set();const hurt=rng()<.3;WB=hurt?.5:.08;const w0=winSpecs.length,wild=rng()<(hurt?.55:.18);if(wild)WB=Math.max(WB,.35);
   // city buildings fill their lots; town houses are smaller and set back from the street, leaving room for yards and driveways
   const w=CITY?RI(22,S):RI(20,25),d=CITY?RI(22,S):RI(19,24),x0=lx+RI(0,S-w),z0=CITY?lz+RI(0,S-d):lz+RI(2,Math.max(2,Math.min(4,S-d-4))),x1=x0+w-1,z1=z0+d-1;
   const rail=['wood','metal','none','wood','metal'][RI(0,4)],trimC=rng()<.6?0:RI(1,2);
-  const floors=CITY?RI(3,6):RI(1,3),g=G+1,mat=rng()<.5?B.CONC:B.BRICK,top=g+floors*FH,BD=7;WMAT=mat;WTRIM=trimC;
+  const floors=CITY?RI(3,6):SUB?RI(1,2):RI(1,3),g=G+1,mat=rng()<.5?B.CONC:B.BRICK,top=g+floors*FH,BD=7;WMAT=mat;WTRIM=trimC;
   for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){
     const edge=x===x0||x===x1||z===z0||z===z1;
     for(let y=g+1;y<=top;y++){if(y===top)setv(x,y,z,B.ROOF);else if(edge)setv(x,y,z,mat);else if((y-g)%FH===0)setv(x,y,z,B.PLANK)}
@@ -5779,9 +5792,9 @@ const SEASON_DAYS=3,SEASONS=['Spring','Summer','Autumn','Winter'];
 // a new world starts in the real season (by today's date, northern hemisphere: Mar-May spring, Jun-Aug summer, Sep-Nov autumn, Dec-Feb
 // winter) and from there the seasons turn every 3 in-game days like any world. The starting season (WORLD.sb) is saved with the world,
 // so reloading carries on where it was. With Real season off (developer mode only) a world starts in summer on day 1
-// sp: structures spaced further apart. Every new world has it; a world saved before it existed keeps the layout it was made with,
-// so its saved changes stay where they belong
-const WORLD={slot:1,realSeason:true,sb:1,npcv:false,race:false,genRace:false,range:false,genRange:false,sp:true,genSp:true};
+// sp: the world's layout version. 0: the original, 1: structures spaced further apart, 2: that plus suburbs. Every new world gets the
+// latest; a saved world keeps the layout it was made with, so its saved changes stay where they belong
+const WORLD={slot:1,realSeason:true,sb:1,npcv:false,race:false,genRace:false,range:false,genRange:false,sp:2,genSp:2};
 const realSeason=()=>{const m=new Date().getMonth();return m>=2&&m<=4?0:m>=5&&m<=7?1:m>=8&&m<=10?2:3};
 const seasonOf=d=>(WORLD.sb+Math.floor((d-1)/SEASON_DAYS))%4;
 const worldSeasonStart=()=>{WORLD.sb=WORLD.realSeason?realSeason():1};worldSeasonStart();
@@ -11224,7 +11237,7 @@ function* resetWorldSteps(ns){
   for(const o of[...scene.children])if(!baseObjs.has(o))scene.remove(o);
   if(lodMesh){lodMesh.geometry.dispose();lodMesh=null}lodJob=null;lodC={x:1e9,z:1e9,rd:0,ox:0,oz:0,t:0,far:0};
   zombies=[];npcs=[];vehicles=[];crates=[];doors=[];doorMap.clear();traps=[];gibs=[];bags=[];drops=[];animals=[];fires=[];beds=[];decals.length=0;for(const F of FELLED)scene.remove(F.g);FELLED.length=0;manObjs.length=0;for(const f of FALLEN)scene.remove(f.m);FALLEN.length=0;miscObjs.length=0;
-  clearScratch();for(const k in KIND)KIND[k].used=null;stashes=[];roomIdx.clear();regions.clear();planCache.clear();RACE_T=null;RANGE_S=null;WORLD.genRace=!!WORLD.race;WORLD.genRange=WORLD.range|0;WORLD.genSp=!!WORLD.sp;if(typeof linkCache!=='undefined')linkCache.clear();winQ=[];winTarget=null;winNew=[];pendR.clear();ENCQ.length=0;roster.length=0;rosterNames.clear();
+  clearScratch();for(const k in KIND)KIND[k].used=null;stashes=[];roomIdx.clear();regions.clear();planCache.clear();RACE_T=null;RANGE_S=null;WORLD.genRace=!!WORLD.race;WORLD.genRange=WORLD.range|0;WORLD.genSp=WORLD.sp|0;if(typeof linkCache!=='undefined')linkCache.clear();winQ=[];winTarget=null;winNew=[];pendR.clear();ENCQ.length=0;roster.length=0;rosterNames.clear();
   pLife.fill(0);pPos.fill(-100);blockDmg.clear();vox.fill(0);hmap.fill(0);
   seed=ns|0;rng=mulberry(seed);kills=0;day=1;tDay=.08;
   yield* worldInitSteps();
@@ -11239,7 +11252,7 @@ const r2=v=>Math.round(v*100)/100;
 function collectState(){
   for(const R of regions.values())if(R.live)gatherState(R);
   const emptySt=st=>!st||(!(st.fg&&st.fg.length)&&!(st.bg&&st.bg.length)&&!(st.to&&st.to.length)&&!st.c.length&&!st.d&&!st.vh.length&&!st.b.length&&!st.f.length&&!st.tr.length);
-  return{v:2,gv:GENV,sp:WORLD.sp?1:0,seed,day,t:r2(tDay),k:kills,rs:WORLD.realSeason?1:0,sb:WORLD.sb,se:[r2(SEAS.snow),r2(SEAS.ice),r2(SEAS.leaf)],race:WORLD.race?1:0,range:WORLD.range|0,npcv:WORLD.npcv?1:0,
+  return{v:2,gv:GENV,sp:WORLD.sp|0,seed,day,t:r2(tDay),k:kills,rs:WORLD.realSeason?1:0,sb:WORLD.sb,se:[r2(SEAS.snow),r2(SEAS.ice),r2(SEAS.leaf)],race:WORLD.race?1:0,range:WORLD.range|0,npcv:WORLD.npcv?1:0,
     p:players.map(p=>({x:r2(p.pos.x),y:r2(p.pos.y),z:r2(p.pos.z),a:r2(p.yaw),hp:Math.round(p.hp),hu:Math.round(p.hunger),k:p.kills,pk:p.pk|0,n:p.nights|0,w:p.wear,pk:1,mg:p.mag|0,gn:p.gun||'pistol',bt:Math.round(p.batt??100),bh:Math.round(p.batHP??100),cr:p.creative?1:0,sf:Math.round(p.sawFuel||0),hb:p.hot,hs:p.hsel|0,
       i:Object.fromEntries(Object.entries(p.inv).filter(e=>e[1]>0)),s:p.spawnPt?[r2(p.spawnPt.x),r2(p.spawnPt.y),r2(p.spawnPt.z)]:0})),
     // only regions you changed or met people in are stored; everything else regrows from the seed
@@ -11286,7 +11299,7 @@ async function slotDel(i){try{await idbTry(db=>new Promise(res=>{const t=db.tran
 async function stateBytes(){const raw=new TextEncoder().encode(JSON.stringify(collectState()));const z=await zip(raw,0);const out=new Uint8Array((z||raw).length+1);out[0]=z?122:114;out.set(z||raw,1);return out}
 async function bytesState(u){let d=u.subarray(1);if(u[0]===122){d=await zip(d,1);if(!d)throw new Error('This browser cannot unpack compressed saves')}return JSON.parse(new TextDecoder().decode(d))}
 async function autoSave(){if(!running)return;askPersist();try{const b=await stateBytes();if(await slotPut(WORLD.slot,b)){const m=slotMeta(),p=players[0];
-    m[WORLD.slot-1]={day,seed,mode:WORLD.npcv?'npc view':WORLD.race?'racing':WORLD.range===2?'weather lab':WORLD.range?'gore lab':players.length>1?'2-player':p&&p.creative?'creative':'survival',t:Date.now(),kb:Math.max(1,Math.round(b.length/1024)),rs:WORLD.realSeason?1:0,sp:WORLD.sp?1:0,st:worldStats()};slotMetaSet(m)}}catch(e){}}
+    m[WORLD.slot-1]={day,seed,mode:WORLD.npcv?'npc view':WORLD.race?'racing':WORLD.range===2?'weather lab':WORLD.range?'gore lab':players.length>1?'2-player':p&&p.creative?'creative':'survival',t:Date.now(),kb:Math.max(1,Math.round(b.length/1024)),rs:WORLD.realSeason?1:0,sp:WORLD.sp|0,st:worldStats()};slotMetaSet(m)}}catch(e){}}
 // the single save from before slots moves into slot 1
 // every world that's actually saved gets listed: a slot whose save is there but whose list entry is missing (or was lost) has its entry
 // rebuilt from the save itself
@@ -11296,7 +11309,7 @@ async function slotReconcile(){let bk=null;try{bk=await idbGet('meta')}catch(e){
   for(let n=1;n<=SLOT_N;n++){try{if(SLOTM[n-1])continue;let b=null;try{b=await slotGet(n)}catch(e){}if(!b||!b.length)continue;
     let e=Array.isArray(bk)&&bk[n-1]&&bk[n-1].seed!=null?{...bk[n-1]}:null;
     if(!e){let st=null;try{st=await bytesState(b)}catch(_){continue}if(!st||st.seed==null)continue;const p0=st.p&&st.p[0];
-      e={day:st.day|0||1,seed:st.seed,mode:st.npcv?'npc view':st.race?'racing':st.range===2?'weather lab':st.range?'gore lab':st.p&&st.p.length>1?'2-player':p0&&p0.cr?'creative':'survival',t:Date.now(),kb:Math.max(1,Math.round(b.length/1024)),rs:st.rs===0?0:1,sp:st.sp?1:0}}
+      e={day:st.day|0||1,seed:st.seed,mode:st.npcv?'npc view':st.race?'racing':st.range===2?'weather lab':st.range?'gore lab':st.p&&st.p.length>1?'2-player':p0&&p0.cr?'creative':'survival',t:Date.now(),kb:Math.max(1,Math.round(b.length/1024)),rs:st.rs===0?0:1,sp:st.sp|0}}
     if(SLOTM[n-1])continue;const m=slotMeta();m[n-1]=e;slotMetaSet(m);ch=true}catch(e){}}
   if(ch)try{renderSlots()}catch(e){}
   // keep the IndexedDB copy of the list current
@@ -11382,13 +11395,13 @@ function lsTick(){if(!LS.on||!running)return;
 function bgTick(){const el=$('#bgLoad');if(!el)return;if(!running){LS.bg=null;el.classList.add('hidden');return}if(LS.bg==null)return;const n=pendR.size;
   el.classList.add('hidden');if(n<=0)LS.bg=null} // (the land further out still streams in; there's just no note for it any more)
 function withSeed(ns,then){if(genBusy){LS.wait=()=>withSeed(ns,then);return}const btns=document.querySelectorAll('#start button');btns.forEach(b=>b.disabled=true);
-  if(ns===seed&&worldReady&&!worldUsed&&WORLD.genRace===!!WORLD.race&&(WORLD.genRange|0)===(WORLD.range|0)&&!!WORLD.genSp===!!WORLD.sp){btns.forEach(b=>b.disabled=false);then();return}
+  if(ns===seed&&worldReady&&!worldUsed&&WORLD.genRace===!!WORLD.race&&(WORLD.genRange|0)===(WORLD.range|0)&&(WORLD.genSp|0)===(WORLD.sp|0)){btns.forEach(b=>b.disabled=false);then();return}
   genShow(0);setTimeout(()=>genRun(genAll(false,ns),()=>{setMsg('');cacheStats();btns.forEach(b=>b.disabled=false);then()}),40)}
 function readSeed(){const v=$('#seedIn').value.trim();if(!v)return seed;if(/^-?\d+$/.test(v))return +v|0;let h=2166136261;for(const c of v)h=Math.imul(h^c.charCodeAt(0),16777619);return h|0}
 let startRace=false,startNpcv=false;
-function play(n){try{document.body.classList.remove('npcv');if(NPCV.n&&NPCV.n.head)NPCV.n.head.visible=true;NPCV.n=null;if(NPCV.rl)NPCV.rl.visible=NPCV.rm.visible=NPCV.rd.visible=false}catch(e){}WORLD.sp=true;WORLD.npcv=!!startNpcv&&!startRace;startNpcv=false;WORLD.race=!!startRace;WORLD.range=startRace?0:(startRange|0);startRange=0;lsShow(startRace?'Loading the racing highway':startCreative?'Loading creative world':n>1?'Loading 2-player world':'Loading world');setTimeout(()=>play2(n),30)}
+function play(n){try{document.body.classList.remove('npcv');if(NPCV.n&&NPCV.n.head)NPCV.n.head.visible=true;NPCV.n=null;if(NPCV.rl)NPCV.rl.visible=NPCV.rm.visible=NPCV.rd.visible=false}catch(e){}WORLD.sp=2;WORLD.npcv=!!startNpcv&&!startRace;startNpcv=false;WORLD.race=!!startRace;WORLD.range=startRace?0:(startRange|0);startRange=0;lsShow(startRace?'Loading the racing highway':startCreative?'Loading creative world':n>1?'Loading 2-player world':'Loading world');setTimeout(()=>play2(n),30)}
 function play2(n){const ns=readSeed();try{localStorage.setItem('deadground-seed',String(ns))}catch(e){}withSeed(ns,()=>{loadingSave=false;startGame(n);try{slotTimeApply(WORLD.slot)}catch(e){}})}
-function loadState(st){WORLD.sp=!!st.sp;WORLD.npcv=!!st.npcv;WORLD.race=!!st.race;WORLD.range=st.range|0;withSeed(st.seed,()=>{lsSet(2,0,'Loading your save into the world…');loadingSave=true;startGame(st._pl||Math.max(1,st.p.length));applyState(st);
+function loadState(st){WORLD.sp=st.sp|0;WORLD.npcv=!!st.npcv;WORLD.race=!!st.race;WORLD.range=st.range|0;withSeed(st.seed,()=>{lsSet(2,0,'Loading your save into the world…');loadingSave=true;startGame(st._pl||Math.max(1,st.p.length));applyState(st);
   // a second player the save doesn't have starts right beside the first
   for(let i=st.p.length;i<players.length;i++){const p=players[i],o=players[0];if(!p||!o)continue;p.pos.copy(o.pos);p.pos.x+=1;p.eye=p.pos.y+1.6}
   if(st._slot)try{slotTimeApply(WORLD.slot)}catch(e){}
@@ -11567,7 +11580,7 @@ async function slotSwap(a,b){if(a===b||genBusy)return;const m=slotMeta(),[ba,bb]
 // a saved world made on the start screen, ready to play (its button says Loading... meanwhile, then Play now!)
 let preloadN=0;
 function preloadSlot(n){const e=slotMeta()[n-1];if(!e)return;if(slotReady(n)){renderSlots();return}preloadN=n;renderSlots();
-  WORLD.sp=!!e.sp;WORLD.npcv=e.mode==='npc view';WORLD.race=e.mode==='racing';WORLD.range=e.mode==='range'||e.mode==='gore lab'?1:e.mode==='weather lab'?2:0;withSeed(e.seed,()=>{preloadN=0;renderSlots()})}
+  WORLD.sp=e.sp|0;WORLD.npcv=e.mode==='npc view';WORLD.race=e.mode==='racing';WORLD.range=e.mode==='range'||e.mode==='gore lab'?1:e.mode==='weather lab'?2:0;withSeed(e.seed,()=>{preloadN=0;renderSlots()})}
 function renderSlots(){const box=$('#slots');if(!box)return;const m=slotMeta(),pend=JSON.parse(localStorage.getItem('deadground-slotrs')||'[1,1,1]');
   // all five worlds are always listed, on every device: a saved one with its details, an empty one ready for a new game
   // (its Load in... opens Create new world for that slot)
@@ -11602,7 +11615,7 @@ function slotsFit(){const box=$('#slots');if(!box)return;const rows=[...box.quer
   box.style.height=(hs[0]+hs[1]+hs[2]+2*6+parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom)+parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth))+'px'}
 addEventListener('resize',()=>slotsFit())
 // a world that's already made (the one you just left, or the one generated on the start screen) loads without asking
-function slotReady(n){const e=slotMeta()[n-1];if(!e)return menuFresh(n);if(n===LEFT_SLOT)return true;return worldReady&&!worldUsed&&e.seed===seed&&!!WORLD.genRace===(e.mode==='racing')&&(WORLD.genRange|0)===(e.mode==='range'||e.mode==='gore lab'?1:e.mode==='weather lab'?2:0)&&!!WORLD.genSp===!!e.sp}
+function slotReady(n){const e=slotMeta()[n-1];if(!e)return menuFresh(n);if(n===LEFT_SLOT)return true;return worldReady&&!worldUsed&&e.seed===seed&&!!WORLD.genRace===(e.mode==='racing')&&(WORLD.genRange|0)===(e.mode==='range'||e.mode==='gore lab'?1:e.mode==='weather lab'?2:0)&&(WORLD.genSp|0)===(e.sp|0)}
 // world names: each slot has its own, changed with Edit in the load dialog
 // each world's look on the start screen: an accent colour and a background
 const SLOT_BGS={plain:['Plain','none'],asphalt:['Asphalt','repeating-linear-gradient(90deg,#2a2a2a 0 18px,#303030 18px 20px)'],grass:['Grass','linear-gradient(180deg,#2f4a22,#1d2d15)'],
@@ -11708,7 +11721,7 @@ for(const o of scene.children)baseObjs.add(o);
 try{initPicEd()}catch(e){}setTimeout(()=>{netInit().catch(()=>{})},0);
 setTimeout(()=>{if(genBusy||worldReady){setTimeout(iconWarm,1500);return} /* a play button already started making the world */
   // the world made while you're on the start screen is the saved Apocalypse world (slot 1), so Play now! goes straight in
-  try{const e=slotMeta()[0];if(e&&e.seed!=null&&!/racing|range|weather/.test(e.mode||'')){seed=e.seed|0;WORLD.race=false;WORLD.range=0;WORLD.sp=!!e.sp}}catch(e){}
+  try{const e=slotMeta()[0];if(e&&e.seed!=null&&!/racing|range|weather/.test(e.mode||'')){seed=e.seed|0;WORLD.race=false;WORLD.range=0;WORLD.sp=e.sp|0}}catch(e){}
   genRun(genAll(true),()=>{setTimeout(iconWarm,300);$('#seedIn').placeholder=String(seed);setMsg('');cacheStats();renderSlots();document.querySelectorAll('#start button').forEach(b=>b.disabled=false)})},40);
 try{mwInit()}catch(e){}
 updSky();requestAnimationFrame(frame);
