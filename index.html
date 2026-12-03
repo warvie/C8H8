@@ -11821,6 +11821,8 @@ input[type=color]{border-radius:0!important;cursor:pointer}input[type=color]::-w
   const onScroll=()=>{if(!SDA||!M||M.max<=0)paint()};
   const hook=()=>{const W=document.getElementById('stScroll');if(W&&!W._tl){W._tl=1;W.addEventListener('scroll',onScroll,{passive:true})}sch()};
   hook();setInterval(hook,400);addEventListener('resize',()=>{tabNow=null;sch()})})(); // (on a resize or rotation the copies are rebuilt, so they match the titles' new size)
+// ---- a read-only handle on the game for testing tools (window.__dg.towns etc.)
+try{Object.defineProperty(window,'__dg',{value:Object.freeze({get WORLD(){return WORLD},get towns(){return towns},get players(){return players},get seed(){return seed},townName:t=>townName(t),planRegion:(a,b)=>planRegion(a,b)})})}catch(e){}
 // ---- the footer's height, for the start screen's scrolling area to stop at
 (()=>{const f=document.getElementById('stFoot');if(!f)return;const up=()=>document.documentElement.style.setProperty('--footH',(f.offsetHeight||0)+'px');up();
   if(window.ResizeObserver)new ResizeObserver(up).observe(f);addEventListener('resize',up);setTimeout(up,500)})();
